@@ -1,3 +1,4 @@
+// Reads the configured backend: local files, or Upstash when its REST vars are set (e.g. from .env.local).
 /**
  * Print a conversation's trace and final DB state from the local JSONL store.
  *   npm run trace -- <session_id> [--db]
@@ -10,7 +11,7 @@ if (!id) {
   console.error("usage: npm run trace -- <session_id> [--db]");
   process.exit(1);
 }
-const traces = readTraces(id);
+const traces = await readTraces(id);
 if (traces.length === 0) {
   console.error(`no traces for session ${id}`);
   process.exit(1);
@@ -22,7 +23,7 @@ for (const t of traces) {
   console.log(`  agent: ${t.reply}`);
 }
 if (flag === "--db") {
-  const s = loadSession(id);
+  const s = await loadSession(id);
   const db = s?.db ?? traces.at(-1)!.db_after;
   console.log(JSON.stringify({ refunds: db.refunds, returns: db.returns, cancellations: db.cancellations, escalations: db.escalations }, null, 2));
 }

@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "bad_request", issues: parsed.error.issues }, { status: 400 });
   try {
-    const s = createSession(parsed.data.session_id ?? crypto.randomUUID(), parsed.data.customer_id, parsed.data.seed);
+    const s = await createSession(parsed.data.session_id ?? crypto.randomUUID(), parsed.data.customer_id, parsed.data.seed);
     return Response.json({ session_id: s.id, customer_id: s.customer_id, seed: s.seed });
   } catch (err) {
     return Response.json({ error: "bad_request", message: String(err) }, { status: 400 });

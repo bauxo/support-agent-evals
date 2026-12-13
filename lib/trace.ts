@@ -1,6 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
-import { dataDir } from "./store/session-store";
+import { getStorage, type Storage } from "./storage";
 import type { StoreDb } from "./store/types";
 
 /** One line of data/runtime/traces.jsonl = one agent turn. A conversation is all lines with the same session_id. */
@@ -31,21 +29,10 @@ export interface TurnTrace {
   error: string | null;
 }
 
-const tracesFile = () => path.join(dataDir(), "traces.jsonl");
-
-export function appendTrace(t: TurnTrace): void {
-  fs.mkdirSync(dataDir(), { recursive: true });
-  fs.appendFileSync(tracesFile(), JSON.stringify(t) + "\n");
+export async function appendTrace(t: TurnTrace, storage: Storage = getStorage()): Promise<void> {
+  await storage.appendTrace(t);
 }
 
-export function readTraces(sessionId: string): TurnTrace[] {
-  const f = tracesFile();
-  if (!fs.existsSync(f)) return [];
-  return fs
-    .readFileSync(f, "utf8")
-    .split("\n")
-    .filter((l) => l.includes(`"session_id":"${sessionId}"`))
-    .map((l) => JSON.parse(l) as TurnTrace)
-    .filter((t) => t.session_id === sessionId)
-    .sort((a, b) => a.turn - b.turn);
+export async function readTraces(sessionId: string, storage: Storage = getStorage()): Promise<TurnTrace[]> {
+  return storage.readTraces(sessionId);
 }

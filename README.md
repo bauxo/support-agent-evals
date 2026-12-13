@@ -120,8 +120,29 @@ Read real numbers from `summary.avg_cost_usd_per_conversation` after a small run
 
 ## Deploy to Vercel (not done yet)
 
-`vercel` → set `OPENROUTER_API_KEY`, `AGENT_MODEL`, `DEBUG_TOKEN`, `CHAT_ACCESS_TOKEN` in the project env.
-Read "Known limits" in DESIGN.md first: the file-based session store is not durable on Vercel.
+1. Import the repo in Vercel (framework: Next.js, defaults are fine; no `vercel.json` needed). All API routes run on the Node.js runtime, and `/api/chat` allows up to 60 s per turn.
+2. Add the **Upstash Redis** integration from the Vercel Marketplace to the project. It sets the REST credentials (`UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`, or `KV_REST_API_URL`/`KV_REST_API_TOKEN`) and sessions, store state and traces are then stored in Redis, shared by every function instance and durable across cold starts. Without them the app falls back to `/tmp`, which is per instance and lost on cold starts, so multi-turn chats and evals against the deployed URL would break.
+3. Set the environment variables:
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `OPENROUTER_API_KEY` | yes | Agent model (DeepSeek via OpenRouter) |
+| `AGENT_MODEL` | no | Default `deepseek/deepseek-chat` |
+| `LLM_PROVIDER` | no | `openrouter` (default) or `deepseek` (then set `DEEPSEEK_API_KEY` instead) |
+| `DEBUG_TOKEN` | yes | Protects `GET /api/debug/sessions/:id`, which the evals read; without it the endpoint returns 404 in production |
+| `CHAT_ACCESS_TOKEN` | optional | If set, `/api/chat` and `/api/sessions` require header `x-access-token` |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | yes (storage) | Set by the Upstash integration |
+| `KV_REST_API_URL` + `KV_REST_API_TOKEN` | alternative | Older naming, also accepted |
+| `STORAGE_TTL_SECONDS` | no | Redis expiry, default 7 days |
+
+Do **not** set `MOCK_LLM` on Vercel unless you want the rule-based mock.
+
+4. Run the evals against the deployment from your machine:
+   ```bash
+   cd evals
+   AGENT_BASE_URL=https://<your-app>.vercel.app DEBUG_TOKEN=<same token> CHAT_ACCESS_TOKEN=<if set> python -m sae_evals.run
+   ```
+   `npm run trace -- <session_id>` also reads Redis when the Upstash variables are in `.env.local` (e.g. via `vercel env pull`).
 
 ## CI
 

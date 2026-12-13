@@ -1,13 +1,11 @@
-import fs from "node:fs";
-import path from "node:path";
+import { getStorage, type Storage } from "../storage";
 import type { ModelMessage } from "ai";
 import { createSeedDb } from "./seed";
 import type { StoreDb } from "./types";
 
 /**
  * One chat session = one isolated copy of the store DB + the server-side message history.
- * Stored as JSON files under DATA_DIR so that the Next.js dev server, `next start` and the eval scripts all see the same state.
- * On Vercel only /tmp is writable and it is per-instance: fine for a demo, not durable (see DESIGN.md, "Known limits").
+ * Persisted through lib/storage.ts: Upstash Redis when configured (Vercel), JSON files under DATA_DIR otherwise.
  */
 export interface Session {
   id: string;
@@ -23,38 +21,31 @@ export interface Session {
 export const KNOWN_CUSTOMERS = ["B-1001", "B-2002", "B-3003"] as const;
 const SESSION_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
-export function dataDir(): string {
-  return process.env.DATA_DIR ?? (process.env.VERCEL ? "/tmp/support-agent-data" : path.join(process.cwd(), "data", "runtime"));
-}
-
 export function isValidSessionId(id: string): boolean {
   return SESSION_ID.test(id);
 }
 
-function sessionPath(id: string): string {
-  if (!isValidSessionId(id)) throw new Error("invalid session id");
-  return path.join(dataDir(), "sessions", `${id}.json`);
+export async function loadSession(id: string, storage: Storage = getStorage()): Promise<Session | null> {
+  if (!isValidSessionId(id)) return null;
+  return storage.loadSession(id);
 }
 
-export function loadSession(id: string): Session | null {
-  const p = sessionPath(id);
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, "utf8")) as Session;
+/** Saves only if the stored turn count still equals `expectedTurns` (null = create only if absent). */
+export async function saveSession(s: Session, expectedTurns: number | null, storage: Storage = getStorage()): Promise<boolean> {
+  return storage.saveSession(s, expectedTurns);
 }
 
-export function saveSession(s: Session): void {
-  const p = sessionPath(s.id);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s));
-  fs.renameSync(tmp, p);
-}
-
-/** Creates (or resets) a session from a seed. Idempotent for the same arguments. */
-export function createSession(id: string, customerId: string, seed = "default"): Session {
+export function newSession(id: string, customerId: string, seed = "default"): Session {
   if (!(KNOWN_CUSTOMERS as readonly string[]).includes(customerId)) throw new Error(`unknown customer ${customerId}`);
+  if (!isValidSessionId(id)) throw new Error("invalid session id");
   const db = createSeedDb(seed);
-  const s: Session = { id, customer_id: customerId, seed, created_at: new Date().toISOString(), turns: 0, history: [], initial_db: structuredClone(db), db };
-  saveSession(s);
+  return { id, customer_id: customerId, seed, created_at: new Date().toISOString(), turns: 0, history: [], initial_db: structuredClone(db), db };
+}
+
+/** Creates or resets a session from a seed, overwriting any previous state of that id. */
+export async function createSession(id: string, customerId: string, seed = "default", storage: Storage = getStorage()): Promise<Session> {
+  const s = newSession(id, customerId, seed);
+  await storage.deleteSession(id);
+  if (!(await storage.saveSession(s, null))) throw new Error(`could not create session ${id}`);
   return s;
 }

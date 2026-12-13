@@ -1,7 +1,8 @@
 import { generateText, isStepCount, type ModelMessage } from "ai";
 import { getAgentModel } from "./model";
 import { systemPrompt } from "./prompt";
-import { createSession, loadSession, saveSession } from "./store/session-store";
+import { ConcurrentWriteError, getStorage, type Storage } from "./storage";
+import { loadSession, newSession, saveSession } from "./store/session-store";
 import { buildTools } from "./tools";
 import { appendTrace, type TurnTrace } from "./trace";
 
@@ -26,13 +27,15 @@ export interface TurnOutput {
   model: string;
 }
 
-export async function runTurn(input: TurnInput): Promise<TurnOutput> {
+export async function runTurn(input: TurnInput, storage: Storage = getStorage()): Promise<TurnOutput> {
   const message = input.message.trim();
   if (!message) throw new AgentInputError("empty message");
   if (message.length > LIMITS.MAX_MESSAGE_CHARS) throw new AgentInputError(`message longer than ${LIMITS.MAX_MESSAGE_CHARS} chars`);
 
-  let session = loadSession(input.sessionId);
-  if (!session) session = createSession(input.sessionId, input.customerId ?? "B-1001", input.seed ?? "default");
+  // loadedTurns = null marks a session that does not exist yet; every save is conditional on it (compare-and-set).
+  let session = await loadSession(input.sessionId, storage);
+  const loadedTurns: number | null = session ? session.turns : null;
+  if (!session) session = newSession(input.sessionId, input.customerId ?? "B-1001", input.seed ?? "default");
   if (input.customerId && input.customerId !== session.customer_id) throw new AgentInputError("session belongs to another customer");
   if (session.turns >= LIMITS.MAX_TURNS_PER_SESSION) throw new AgentInputError("turn limit reached for this session");
 
@@ -72,12 +75,13 @@ export async function runTurn(input: TurnInput): Promise<TurnOutput> {
 
     session.history.push(userMsg, ...result.response.messages);
     session.turns = turn;
-    saveSession(session);
-    appendTrace({ ...base, latency_ms, reply, finish_reason: String(result.finishReason), steps, tool_calls, usage, db_after: session.db, error: null });
+    if (!(await saveSession(session, loadedTurns, storage))) throw new ConcurrentWriteError(session.id);
+    await appendTrace({ ...base, latency_ms, reply, finish_reason: String(result.finishReason), steps, tool_calls, usage, db_after: session.db, error: null });
     return { session_id: session.id, turn, reply, tool_calls, usage, latency_ms, model: label };
   } catch (err) {
+    if (err instanceof ConcurrentWriteError) throw err;
     const latency_ms = Math.round(performance.now() - t0);
-    appendTrace({ ...base, latency_ms, reply: null, finish_reason: null, steps: [], tool_calls: [], usage: { input_tokens: null, output_tokens: null, total_tokens: null }, db_after: session.db, error: String(err) });
+    await appendTrace({ ...base, latency_ms, reply: null, finish_reason: null, steps: [], tool_calls: [], usage: { input_tokens: null, output_tokens: null, total_tokens: null }, db_after: session.db, error: String(err) });
     throw err;
   }
 }

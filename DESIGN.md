@@ -31,6 +31,7 @@ a realistic test subject, not a product.
 | 21 | **Cases are data** (`evals/cases/cases.yaml`, 22 cases, ES + EN + Spanglish) with persona, scenario, expected outcome, fixed scripted turns and expectations. `cases.py` rejects personas that leak rules ("30 días", "límite"...). | Customers don't know the policy; a simulated customer that quotes the rules tests nothing. Scripted turns give a cheap deterministic mode. |
 | 22 | **`MOCK_LLM=1`**: a rule-based model (AI SDK `MockLanguageModelV4`) so unit tests, grader tests and the HTTP pipeline run without keys. | CI must run on every push without secrets or cost. Mock scores are meaningless and are labelled `mode: mock`. |
 | 23 | **CI**: fast job (typecheck, vitest, Python grader tests on synthetic bundles), mock e2e job (real server in mock mode, scripted run), and a nightly/manual live eval job that needs secrets and ends with the baseline gate. | Cheap checks on every push, expensive evals on a schedule. |
+| 25 | **Storage adapter** (`lib/storage.ts`): Upstash Redis when `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` or `KV_REST_API_URL`/`KV_REST_API_TOKEN` are set, local JSON files otherwise. Keys `pm:session:<id>` and `pm:trace:<id>` (a Redis list of turn traces), TTL 7 days refreshed on every write. Saves are compare-and-set on the session's turn count (a Lua script in Redis, a synchronous check in the file store); a stale save fails with HTTP 409. | Vercel functions are stateless and `/tmp` is per instance, so multi-turn chats and evals need a shared durable store. Upstash is the Vercel Marketplace Redis option, accessed over HTTP, so it works from serverless functions. Compare-and-set keeps one-turn-at-a-time chats correct without a lock service. |
 | 24 | **Production guards**: `DEBUG_TOKEN` required for the debug endpoint in production, optional `CHAT_ACCESS_TOKEN` for the chat API, 2,000-char messages, 30 turns per session, 8 steps per turn. | The demo URL would spend real API credits and the debug endpoint exposes the whole fake DB. |
 
 ## How a conversation is graded
@@ -44,8 +45,8 @@ a realistic test subject, not a product.
 
 ## Known limits of v1
 
-- **Storage on Vercel is not durable.** Sessions and traces are JSON files; on Vercel that means `/tmp`, which is per instance and wiped on cold starts. A multi-turn eval against a deployed URL can lose its session if requests land on different instances. Before evaluating the deployed agent seriously, swap `lib/store/session-store.ts` and `lib/trace.ts` to a shared store (Upstash Redis / Vercel KV or Postgres). Evaluating `next start` locally or in CI with real keys works as is.
-- **Concurrent requests to the same session** are not locked (last write wins). Evals use one session per conversation, so this doesn't affect them.
+- **Storage on Vercel needs Redis.** Without Upstash credentials the app writes JSON files to `/tmp`, which is per instance and wiped on cold starts. With the Upstash Redis integration it uses Redis (see decision 25). The Redis path is unit-tested against a fake client only; it has not been run against a real Upstash database yet.
+- **Concurrent requests to the same session** are rejected with HTTP 409 instead of overwriting each other, but the losing turn's tool side effects are not rolled back in memory (nothing is persisted for it). Evals use one session per conversation, so this doesn't affect them.
 - **The live path is untested.** No API keys exist yet, so the real agent model, the DeepEval simulator and the OpenAI judge have never been called. Object construction for the simulator and judge is checked; their network calls are not.
 - **Language detection** in the code grader is a stopword heuristic; the judge covers nuance.
 - **No streaming, no auth.** The logged-in customer is picked in the UI / request body, standing in for a real login.
@@ -55,5 +56,5 @@ a realistic test subject, not a product.
 1. Add keys, run `EVAL_RUNS=1` on a few cases, read the traces, fix obvious prompt issues.
 2. Full live run, label 20–30 transcripts, check judge agreement, then record the first baseline.
 3. Turn every bad answer found in step 1–2 into a new case.
-4. Shared store adapter, then deploy to Vercel and evaluate the deployed URL.
+4. Deploy to Vercel with the Upstash integration and evaluate the deployed URL (verify the Redis path against a real database).
 5. Experiments: prompt ablations (with / without a rule, like the AGENTS.md study), model comparison with the same scorers.

@@ -30,3 +30,4 @@ cd evals && MOCK_LLM=1 AGENT_BASE_URL=http://localhost:3000 pytest -m e2e && MOC
 10. **Seed changes**: edit `lib/store/seed.ts`, then `npx tsx scripts/export-seed.ts` (the vitest fixture test fails otherwise). Keep the store clock frozen.
 11. **No secrets in the repo.** Keys go in `.env.local` (gitignored) or CI secrets. `data/runtime/` (sessions, traces) is gitignored.
 12. Code style: TypeScript strict, no `any`; Python typed where it helps, pure functions for graders.
+13. **Storage goes through `lib/storage.ts`.** Don't read or write session/trace files directly. Keep both backends (file and Upstash) behaving the same, and keep the compare-and-set save semantics.

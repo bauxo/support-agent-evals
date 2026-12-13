@@ -1,4 +1,5 @@
 import { debugAllowed } from "@/lib/http-guard";
+import { getStorage } from "@/lib/storage";
 import { isValidSessionId, loadSession } from "@/lib/store/session-store";
 import { readTraces } from "@/lib/trace";
 
@@ -10,8 +11,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!debugAllowed(req)) return Response.json({ error: "not_found" }, { status: 404 });
   const { id } = await params;
   if (!isValidSessionId(id)) return Response.json({ error: "bad_request" }, { status: 400 });
-  const session = loadSession(id);
+  const session = await loadSession(id);
   if (!session) return Response.json({ error: "not_found" }, { status: 404 });
   const { history, initial_db, db, ...meta } = session;
-  return Response.json({ session: meta, initial_db, final_db: db, history, traces: readTraces(id) });
+  return Response.json({ storage: getStorage().kind, session: meta, initial_db, final_db: db, history, traces: await readTraces(id) });
 }
