@@ -1,0 +1,16 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/runtime/
+evals/.venv/
+evals/.venv-ci/
+evals/results/*
+!evals/results/.gitkeep
+evals/labels/to_label.md
+__pycache__/
+.pytest_cache/
+.deepeval/

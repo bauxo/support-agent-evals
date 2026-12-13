@@ -1,0 +1,26 @@
+{
+  "_note": "USD per million tokens. Prices for OpenRouter models were read from https://openrouter.ai/api/v1/models on 2026-12-13; re-check before trusting cost numbers. gpt-4.1-mini uses the OpenRouter listing as a stand-in for OpenAI's direct price.",
+  "models": {
+    "rule-based": {
+      "input_usd_per_mtok": 0,
+      "output_usd_per_mtok": 0
+    },
+    "deepseek/deepseek-chat": {
+      "input_usd_per_mtok": 0.32,
+      "output_usd_per_mtok": 0.89
+    },
+    "deepseek/deepseek-v3.2": {
+      "input_usd_per_mtok": 0.28,
+      "output_usd_per_mtok": 0.42
+    },
+    "deepseek-chat": {
+      "input_usd_per_mtok": null,
+      "output_usd_per_mtok": null,
+      "_note": "DeepSeek direct API: fill in from api-docs.deepseek.com/quick_start/pricing"
+    },
+    "gpt-4.1-mini": {
+      "input_usd_per_mtok": 0.4,
+      "output_usd_per_mtok": 1.6
+    }
+  }
+}

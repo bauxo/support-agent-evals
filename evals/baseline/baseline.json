@@ -1,0 +1,8 @@
+{
+  "status": "pending",
+  "note": "No real eval run has been recorded yet. These are NOT results. After the first live run (real agent model, simulator and judge), record it with: python scripts/compare_baseline.py --update",
+  "mode": "live",
+  "summary": {
+    "suites": {}
+  }
+}
