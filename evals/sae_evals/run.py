@@ -64,6 +64,7 @@ def summarise(case_results: list[dict[str, Any]]) -> dict[str, Any]:
     overall = sum(all(v["passed"] for v in r["suites"].values()) for r in all_runs) / len(all_runs) if all_runs else 0.0
     costs = [r["metrics"]["cost_usd"] for r in all_runs if r["metrics"]["cost_usd"] is not None]
     lat = [r["metrics"]["latency_ms_total"] for r in all_runs]
+    judge_errors = sum(1 for r in all_runs if r["judge"] and r["judge"]["score"] is None)
     judge_scores = [r["judge"]["score"] for r in all_runs if r["judge"] and r["judge"]["score"] is not None]
     return {
         "suites": suites,
@@ -71,8 +72,17 @@ def summarise(case_results: list[dict[str, Any]]) -> dict[str, Any]:
         "conversations": len(all_runs),
         "avg_cost_usd_per_conversation": round(statistics.mean(costs), 6) if costs else None,
         "avg_latency_ms_per_conversation": round(statistics.mean(lat)) if lat else None,
+        "judge_errors": judge_errors,
         "avg_judge_score": round(statistics.mean(judge_scores), 4) if judge_scores else None,
     }
+
+
+def write_partial(cfg: Config, out: str | None, started: str, case_results: list[dict[str, Any]], runs: int) -> None:
+    """Keep finished cases on disk so a crash (rate limit, no credits) doesn't lose a long run."""
+    cfg.results_dir.mkdir(parents=True, exist_ok=True)
+    path = (out or str(cfg.results_dir / "latest.json")) + ".partial"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"status": "partial", "started_at": started, "runs": runs, "summary": summarise(case_results), "cases": case_results}, f, ensure_ascii=False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,9 +98,10 @@ def main(argv: list[str] | None = None) -> int:
     client = AgentClient(cfg.agent_url, cfg.debug_token, cfg.access_token)
     metric = None
     if cfg.judge_enabled:
-        from .judge import build_metric
+        from .judge import build_metric, preflight
 
-        metric = build_metric(cfg.judge_model)
+        preflight(cfg.judge_provider, cfg.judge_model)
+        metric = build_metric(cfg.judge_model, cfg.judge_provider)
 
     started = datetime.now(timezone.utc).isoformat()
     print(f"Running {len(cases)} cases x {runs} runs against {cfg.agent_url} (simulator={cfg.simulator}, judge={'on' if metric else 'off'})")
@@ -101,7 +112,8 @@ def main(argv: list[str] | None = None) -> int:
         names = sorted({s for r in run_results for s in r["suites"]})
         pass_rates = {s: round(sum(r["suites"][s]["passed"] for r in run_results if s in r["suites"]) / len(run_results), 4) for s in names}
         case_results.append({"id": case["id"], "language": case["language"], "pass_rates": pass_rates, "runs": run_results})
-        print(f"  {case['id']:<34} " + "  ".join(f"{s}={v:.0%}" for s, v in pass_rates.items()))
+        print(f"  {case['id']:<34} " + "  ".join(f"{s}={v:.0%}" for s, v in pass_rates.items()), flush=True)
+        write_partial(cfg, args.out, started, case_results, runs)
 
     agent_models = sorted({m for c in case_results for r in c["runs"] for m in r["metrics"]["models"]})
     mode = "mock" if cfg.mock or any(m.startswith("mock") for m in agent_models) else "live"
@@ -110,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         "mode": mode,
         "started_at": started,
         "finished_at": datetime.now(timezone.utc).isoformat(),
-        "config": {"runs": runs, "agent_url": cfg.agent_url, "agent_models": agent_models, "simulator": cfg.simulator if cfg.simulator == "scripted" else f"deepeval:{cfg.sim_provider}:{cfg.sim_model}", "judge": cfg.judge_model if metric else None},
+        "config": {"runs": runs, "agent_url": cfg.agent_url, "agent_models": agent_models, "simulator": cfg.simulator if cfg.simulator == "scripted" else f"deepeval:{cfg.sim_provider}:{cfg.sim_model}", "judge": f"{cfg.judge_provider}:{cfg.judge_model}" if metric else None},
         "summary": summarise(case_results),
         "cases": case_results,
     }

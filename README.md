@@ -34,6 +34,27 @@ evals/
 .github/workflows/ci.yml
 ```
 
+## Run it yourself (macOS or Linux)
+
+Needs Node 20.9+ and Python 3.10+ (macOS: `brew install node python`). Two keys: an OpenRouter key (agent and simulated customer, DeepSeek) and an OpenAI key (judge).
+
+1. **Keys.** `cp .env.example .env.local`, then fill `OPENROUTER_API_KEY` and `OPENAI_API_KEY` in it. Leave `MOCK_LLM` commented out. The evals read the same `.env.local`, so you only set the keys once.
+2. **Chat with the agent.** `npm ci && npm run dev`, then open <http://localhost:3000>. Pick "Lucía" or "John", tick "show tool calls", and try "Hola, quiero cancelar el pedido 2000001". Order numbers to try are in `lib/store/seed.ts` (one edge case each). Leave this terminal running.
+3. **Run the evals** in a second terminal:
+   ```bash
+   cd evals
+   python3 -m venv .venv && source .venv/bin/activate
+   pip install -r requirements.txt
+   python -m sae_evals.run --case es_cancel_paid --runs 1     # one case, one run (about a minute)
+   python -m sae_evals.run                                     # all 22 cases x 5 runs
+   ```
+   Results go to `evals/results/latest.json`. To read a conversation: `npm run trace -- <session_id> --db` (the session ids are in the results file).
+
+Notes:
+- If your OpenAI account has no credit, send the judge through OpenRouter instead: `JUDGE_PROVIDER=openrouter JUDGE_MODEL=openai/gpt-4o-mini` (put it in `.env.local`).
+- With very low OpenRouter credit, set `EVAL_CONCURRENCY=1`; parallel requests can fail with 402 "in-flight requests exceed credits".
+- Don't run `compare_baseline.py --update` until you've read a few traces and are happy with the run; the baseline is still pending.
+
 ## Setup
 
 ```bash

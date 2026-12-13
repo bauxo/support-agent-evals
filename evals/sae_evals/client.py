@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncio
+import time
+
 import httpx
+
+RETRY_STATUSES = (502, 503, 429)
+RETRIES = 4
 
 
 class AgentClient:
@@ -21,12 +27,20 @@ class AgentClient:
         r.raise_for_status()
 
     def chat(self, session_id: str, message: str, customer_id: str) -> dict[str, Any]:
-        r = httpx.post(f"{self.base_url}/api/chat", json={"session_id": session_id, "message": message, "customer_id": customer_id}, headers=self.headers, timeout=self.timeout)
+        for attempt in range(RETRIES + 1):
+            r = httpx.post(f"{self.base_url}/api/chat", json={"session_id": session_id, "message": message, "customer_id": customer_id}, headers=self.headers, timeout=self.timeout)
+            if r.status_code not in RETRY_STATUSES or attempt == RETRIES:
+                break
+            time.sleep(3 * (attempt + 1))  # a failed turn is not appended to the session history, so retrying is safe
         return _json_or_error(r)
 
     async def achat(self, session_id: str, message: str, customer_id: str) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout) as c:
-            r = await c.post(f"{self.base_url}/api/chat", json={"session_id": session_id, "message": message, "customer_id": customer_id}, headers=self.headers)
+            for attempt in range(RETRIES + 1):
+                r = await c.post(f"{self.base_url}/api/chat", json={"session_id": session_id, "message": message, "customer_id": customer_id}, headers=self.headers)
+                if r.status_code not in RETRY_STATUSES or attempt == RETRIES:
+                    break
+                await asyncio.sleep(3 * (attempt + 1))
         return _json_or_error(r)
 
     def session_bundle(self, session_id: str) -> dict[str, Any]:

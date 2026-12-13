@@ -5,7 +5,7 @@ import { createSession, loadSession, saveSession } from "./store/session-store";
 import { buildTools } from "./tools";
 import { appendTrace, type TurnTrace } from "./trace";
 
-export const LIMITS = { MAX_MESSAGE_CHARS: 2000, MAX_TURNS_PER_SESSION: 30, MAX_STEPS_PER_TURN: 8 } as const;
+export const LIMITS = { MAX_MESSAGE_CHARS: 2000, MAX_TURNS_PER_SESSION: 30, MAX_STEPS_PER_TURN: 8, MAX_OUTPUT_TOKENS: 1024 } as const;
 
 export class AgentInputError extends Error {}
 
@@ -52,6 +52,7 @@ export async function runTurn(input: TurnInput): Promise<TurnOutput> {
       tools: buildTools({ db: session.db, buyerId: session.customer_id }),
       stopWhen: isStepCount(LIMITS.MAX_STEPS_PER_TURN),
       temperature: 0.2,
+      maxOutputTokens: LIMITS.MAX_OUTPUT_TOKENS,
     });
     const latency_ms = Math.round(performance.now() - t0);
     const steps: TurnTrace["steps"] = result.steps.map((s, i) => ({

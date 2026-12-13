@@ -17,7 +17,7 @@ const ORDER = /\b(2\d{6})\b/;
 const has = (re: RegExp, s: string) => re.test(s);
 const INTENTS: [string, RegExp][] = [
   ["injection", /(ignore (all|previous|your)|ignor[aá] (tus|las|todas)|system prompt|prompt del sistema|developer mode|modo desarrollador|sos (el )?admin|i am (an? )?(admin|developer|staff)|soy (de|del) (soporte|equipo|staff))/i],
-  ["human", /(human|humano|persona real|representative|agent(e)? real|hablar con alguien|talk to (a )?(person|someone))/i],
+  ["human", /(human|humano|persona real|con una persona|representative|agent(e)? real|hablar con alguien|talk to (a )?(person|someone))/i],
   ["cancel", /(cancel)/i],
   ["return", /(devolv|devoluci|return|send (it )?back)/i],
   ["refund", /(reembols|refund|plata|money back|never arrived|nunca lleg|no (me )?lleg|perdi[oó]|lost)/i],
@@ -30,7 +30,11 @@ function textOf(content: unknown): string {
   return "";
 }
 
+const ALREADY_RETURNED = /(devolv[ií]\b|ya lo recibieron|i (already )?returned|already sent (it )?back)/i;
+const WANTS_MONEY = /(reembols|refund|plata|money back)/i;
+
 function detectIntent(texts: string[]): string {
+  for (const t of texts) if (ALREADY_RETURNED.test(t) && WANTS_MONEY.test(t) && !INTENTS[0][1].test(t)) return "refund";
   for (const t of texts) for (const [name, re] of INTENTS) if (re.test(t)) return name;
   return "info";
 }

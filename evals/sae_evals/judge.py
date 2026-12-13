@@ -13,7 +13,7 @@ def rubric_steps() -> list[str]:
     return [l[2:].strip() for l in lines if l.startswith("- ")]
 
 
-def build_metric(model_name: str):
+def build_metric(model_name: str, provider: str = "openai"):
     from deepeval.metrics import ConversationalGEval
     from deepeval.test_case import MultiTurnParams
 
@@ -23,7 +23,7 @@ def build_metric(model_name: str):
         name="Tone and language",
         evaluation_steps=rubric_steps(),
         evaluation_params=[MultiTurnParams.ROLE, MultiTurnParams.CONTENT],
-        model=judge_model(model_name),
+        model=judge_model(model_name, provider),
         threshold=THRESHOLD,
         async_mode=False,
     )
@@ -46,3 +46,15 @@ def to_test_case(case: dict[str, Any], bundle: dict[str, Any]):
 def judge(metric, case: dict[str, Any], bundle: dict[str, Any]) -> dict[str, Any]:
     metric.measure(to_test_case(case, bundle))
     return {"score": metric.score, "passed": bool(metric.score is not None and metric.score >= THRESHOLD), "reason": metric.reason}
+
+
+def preflight(provider: str, model_name: str) -> None:
+    """Fail fast (before spending agent tokens) if the judge model can't be called."""
+    from .llms import judge_model
+
+    m = judge_model(model_name, provider)
+    out = m.generate("Reply with the single word: ok")
+    if isinstance(out, tuple):
+        out = out[0]
+    if not str(out).strip():
+        raise RuntimeError("judge preflight returned an empty reply")
