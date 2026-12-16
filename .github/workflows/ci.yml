@@ -14,8 +14,6 @@ on:
         description: "Runs per case (EVAL_RUNS)"
         required: false
         default: "5"
-  schedule:
-    - cron: "0 6 * * *" # 03:00 Buenos Aires
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -86,7 +84,7 @@ jobs:
 
   evals:
     name: Live evals (DeepSeek agent + simulated customer, OpenAI judge)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
